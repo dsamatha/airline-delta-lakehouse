@@ -4,34 +4,40 @@ A modern data lakehouse implementation for airline flight data analytics using *
 
 ## Architecture: The Medallion Pattern
 
-This project follows the **Medallion Architecture**, a data design pattern used to logically organize data in a lakehouse, with the goal of incrementally improving the structure and quality of data as it flows through each layer:
+This project implements the **Medallion Architecture**, ensuring high data quality through incremental refinement:
 
-1.  **Bronze (Raw)**: 
-    - The landing zone for raw data ingested from source systems (e.g., S3 CSV files).
-    - Data is stored in its original format with minimal modifications, preserving the full history of the data.
-2.  **Silver (Cleansed/Standardized)**: 
-    - Data is cleaned, filtered, and augmented.
-    - We apply proper schema enforcement (type casting), handle null values, and remove duplicates.
-    - This layer provides a "single source of truth" for downstream analysis.
-3.  **Gold (Curated/Analytics-Ready)**: 
-    - Data is aggregated into high-level business metrics.
-    - In this project, we calculate monthly performance metrics like average delays per airline using Spark Window functions.
-    - Optimized for visualization tools like Power BI or Tableau.
+```mermaid
+graph LR
+    A[Raw CSV/S3] --> B(Bronze: Raw Tables)
+    B --> C(Silver: Cleaned & Partitioned)
+    C --> D(Gold: Aggregated Analytics)
+    D --> E[Power BI / SQL Analytics]
+```
 
-## Why Spark & Delta Lake?
+1.  **Bronze (Raw)**: Ingests source data exactly as-is.
+2.  **Silver (Cleansed)**: Validates schema, removes nulls, and standardizes formats. **Partitioned by Origin Airport** for faster filtering.
+3.  **Gold (Curated)**: Provides aggregated metrics like average monthly delays, optimized for final consumption.
 
-- **Distributed Processing**: Airline datasets can be massive (millions of rows). Apache Spark allows us to process this data in parallel across a cluster of machines, drastically reducing processing time.
-- **ACID Transactions**: Delta Lake brings reliability to S3/Data Lakes by providing ACID transactions, ensuring that failed jobs don't leave data in a corrupt state.
-- **Scalability**: Spark's `Window` functions allow for complex analytical calculations (like ranking or moving averages) to be performed efficiently over large partitions of data.
-- **Time Travel**: Delta Lake's versioning allows us to query previous versions of the data for auditing and debugging.
+## Performance Optimization
+
+To handle enterprise-scale airline datasets, we leverage Delta Lake's advanced optimization features:
+
+### 1. Partitioning
+We partition the **Silver** layer by `Origin` (Airport Code). This allows Spark to skip reading entire directories of data when queries filter for specific airports, significantly reducing I/O.
+
+### 2. Z-Ordering
+In the **Gold** layer, we apply **Z-Ordering** on the `UniqueCarrier` column. Z-Ordering maps multidimensional data to one dimension while preserving locality, which accelerates queries that look up specific airlines across months or years.
+
+### 3. File Skipping
+By maintaining data statistics (min/max values), Delta Lake automatically skips files that don't match query predicates, further speeding up the analytics pipeline.
 
 ## Project Structure
 
-- `src/processing/`: PySpark scripts for the Bronze, Silver, and Gold pipelines.
-- `notebooks/`: Databricks notebooks for exploratory data analysis.
+- `src/processing/`: Production PySpark scripts.
+- `notebooks/`: Databricks-ready notebooks including `airline_analytics_gold.py`.
 
 ## Setup
 
-1. Upload the scripts in `src/` to your Databricks workspace.
-2. Configure your S3 mount points or IAM roles for data access.
-3. Run the `airline_medallion_pipeline.py` to populate the Delta tables.
+1. Import the `notebooks/airline_analytics_gold.py` into Databricks.
+2. Ensure your cluster has access to the S3 landing zone.
+3. Execute the pipeline to build the Lakehouse layers.
